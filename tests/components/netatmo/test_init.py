@@ -2652,6 +2652,7 @@ async def test_a_delivering_webhook_is_not_re_armed(
 
         await _advance(hass, freezer, TEST_REARM_GRACE + TEST_REARM_PAUSE + 1)
 
+    auth.async_list_webhooks.assert_not_called()
     auth.async_dropwebhook.assert_not_called()
     assert auth.async_addwebhook.call_count == 1
 
@@ -2674,6 +2675,7 @@ async def test_a_push_inside_the_grace_period_cancels_the_re_arm(
         await _advance(hass, freezer, TEST_REARM_GRACE + TEST_REARM_PAUSE + 1)
 
     assert config_entry.runtime_data.webhook_delivering
+    auth.async_list_webhooks.assert_not_called()
     auth.async_dropwebhook.assert_not_called()
     assert auth.async_addwebhook.call_count == 1
 
