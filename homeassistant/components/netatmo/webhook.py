@@ -432,11 +432,12 @@ class NetatmoWebhookManager:
             own = bool(registered) and all(
                 _is_own_webhook_url(self.entry, url) for url in registered
             )
-            if registered and not own:
+            foreign = bool(registered) and not own
+            if foreign:
                 self._foreign = True
 
-            # A push can arrive while the listing is in flight
-            if self.entry.runtime_data.webhook_delivering:
+            # A push during the listing proves delivery only to a webhook of ours
+            if self.entry.runtime_data.webhook_delivering and not foreign:
                 return
 
             dropped = False

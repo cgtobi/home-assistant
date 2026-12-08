@@ -2971,9 +2971,12 @@ async def test_a_push_during_the_re_arm_listing_cancels_the_drop(
 
 
 async def test_a_push_during_the_re_arm_listing_still_records_a_foreign_webhook(
-    hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Test that a teardown after such a listing leaves the other webhook alone."""
+    """Test that such a listing is retried and warned about, and not dropped."""
     with _patched_retry_delays(), _cloud_subscribed(hass), _webhook_mocks(hass) as auth:
         auth.async_addwebhook.return_value = (
             pyatmo.WebhookRegistration.ALREADY_REGISTERED
@@ -2987,9 +2990,17 @@ async def test_a_push_during_the_re_arm_listing_still_records_a_foreign_webhook(
             return [FOREIGN_WEBHOOK_URL]
 
         auth.async_list_webhooks = AsyncMock(side_effect=_list_while_a_push_arrives)
+        auth.async_addwebhook.side_effect = pyatmo.ApiError(
+            "Conflict", status=409, code="WH009"
+        )
 
         await _advance(hass, freezer, TEST_REARM_GRACE + 1)
         auth.async_list_webhooks.assert_called_once()
+
+        # The push came before the other installation took over, so it is retried
+        await _advance(hass, freezer, TEST_RETRY_DELAY + 1)
+        assert auth.async_addwebhook.call_count == 2
+        assert caplog.text.count("Another webhook is registered") == 1
 
         assert await hass.config_entries.async_unload(config_entry.entry_id)
         await hass.async_block_till_done()
