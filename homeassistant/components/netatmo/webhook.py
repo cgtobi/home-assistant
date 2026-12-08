@@ -427,6 +427,8 @@ class NetatmoWebhookManager:
                 ):
                     await data_handler.auth.async_dropwebhook()
                     dropped = True
+                elif registered:
+                    self._foreign = True
             except pyatmo.ApiError, TimeoutError, aiohttp.ClientError:
                 _LOGGER.debug("The webhook could not be dropped to register again")
 

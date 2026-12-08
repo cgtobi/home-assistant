@@ -1,7 +1,7 @@
 """The tests for Netatmo component."""
 
 import asyncio
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import partial
@@ -2856,6 +2856,58 @@ async def test_a_foreign_webhook_is_warned_about_once(
     assert auth.async_addwebhook.call_count == 3
     assert caplog.text.count("Another webhook is registered") == 1
     assert FOREIGN_WEBHOOK_URL not in caplog.text
+
+
+async def _unload_the_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Unload the config entry."""
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _stop_home_assistant(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Fire the stop event."""
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+
+
+async def _disconnect_the_cloud(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Drop the cloud connection."""
+    async_dispatcher_send(
+        hass,
+        SIGNAL_CLOUD_CONNECTION_STATE,
+        cloud.CloudConnectionState.CLOUD_DISCONNECTED,
+    )
+
+
+@pytest.mark.parametrize(
+    "teardown",
+    [
+        pytest.param(_unload_the_entry, id="unload"),
+        pytest.param(_stop_home_assistant, id="stop"),
+        pytest.param(_disconnect_the_cloud, id="cloud_disconnect"),
+    ],
+)
+async def test_a_foreign_webhook_found_by_the_re_arm_is_not_dropped(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    teardown: Callable[[HomeAssistant, MockConfigEntry], Awaitable[None]],
+) -> None:
+    """Test that a teardown right after the re-arm leaves the other webhook alone."""
+    with _patched_retry_delays(), _cloud_subscribed(hass), _webhook_mocks(hass) as auth:
+        auth.async_addwebhook.return_value = (
+            pyatmo.WebhookRegistration.ALREADY_REGISTERED
+        )
+        auth.async_list_webhooks.return_value = [FOREIGN_WEBHOOK_URL]
+
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        # The re-arm runs and finds a webhook that is not ours
+        await _advance(hass, freezer, TEST_REARM_GRACE + 1)
+
+        await teardown(hass, config_entry)
+        await hass.async_block_till_done()
+
+    auth.async_dropwebhook.assert_not_called()
 
 
 async def test_a_failed_drop_does_not_use_up_the_re_arm(
