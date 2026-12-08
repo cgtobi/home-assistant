@@ -382,9 +382,11 @@ class NetatmoWebhookManager:
             if attempt.foreign and not self._foreign_warned:
                 self._foreign_warned = True
                 _LOGGER.warning(
-                    "Another webhook is registered for the Netatmo application "
-                    "and is left in place, so this installation receives no "
-                    "webhook events until it is removed"
+                    "Another webhook is registered for this Netatmo account and "
+                    "application and is left in place, as it may belong to another "
+                    "installation. This installation receives no webhook events "
+                    "until it is removed, for example by removing the Netatmo "
+                    "integration from the installation that registered it"
                 )
 
             self._schedule_attempt()
