@@ -2910,6 +2910,35 @@ async def test_a_foreign_webhook_found_by_the_re_arm_is_not_dropped(
     auth.async_dropwebhook.assert_not_called()
 
 
+async def test_a_push_during_the_re_arm_listing_cancels_the_drop(
+    hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Test that a push which arrives while the re-arm lists keeps the webhook."""
+    with _patched_retry_delays(), _cloud_subscribed(hass), _webhook_mocks(hass) as auth:
+        auth.async_addwebhook.return_value = (
+            pyatmo.WebhookRegistration.ALREADY_REGISTERED
+        )
+
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        async def _list_while_a_push_arrives() -> list[str]:
+            config_entry.runtime_data.mark_webhook_delivering()
+            return [
+                f"https://example.com/api/webhook/{config_entry.data[CONF_WEBHOOK_ID]}"
+            ]
+
+        auth.async_list_webhooks = AsyncMock(side_effect=_list_while_a_push_arrives)
+
+        await _advance(hass, freezer, TEST_REARM_GRACE + 1)
+        await _advance(hass, freezer, TEST_RETRY_DELAY + 1)
+
+    auth.async_list_webhooks.assert_called_once()
+    auth.async_dropwebhook.assert_not_called()
+    assert auth.async_addwebhook.call_count == 1
+    assert config_entry.runtime_data.webhook_delivering
+
+
 async def test_a_failed_drop_does_not_use_up_the_re_arm(
     hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:

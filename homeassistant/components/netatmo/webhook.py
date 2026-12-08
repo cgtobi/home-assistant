@@ -419,18 +419,27 @@ class NetatmoWebhookManager:
             _LOGGER.debug("No webhook activation received, registering again")
 
             # Whatever is registered now may no longer be ours to drop
-            dropped = False
+            registered: list[str] = []
             try:
                 registered = await data_handler.auth.async_list_webhooks()
-                if registered and all(
-                    _is_own_webhook_url(self.entry, url) for url in registered
-                ):
+            except pyatmo.ApiError, TimeoutError, aiohttp.ClientError:
+                _LOGGER.debug("The registered webhook could not be listed")
+
+            # A push can arrive while the listing is in flight
+            if self.entry.runtime_data.webhook_delivering:
+                return
+
+            dropped = False
+            if registered and all(
+                _is_own_webhook_url(self.entry, url) for url in registered
+            ):
+                try:
                     await data_handler.auth.async_dropwebhook()
                     dropped = True
-                elif registered:
-                    self._foreign = True
-            except pyatmo.ApiError, TimeoutError, aiohttp.ClientError:
-                _LOGGER.debug("The webhook could not be dropped to register again")
+                except pyatmo.ApiError, TimeoutError, aiohttp.ClientError:
+                    _LOGGER.debug("The webhook could not be dropped to register again")
+            elif registered:
+                self._foreign = True
 
             if dropped:
                 self._rearm_used = True
