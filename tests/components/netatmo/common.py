@@ -30,6 +30,10 @@ FAKE_WEBHOOK_ACTIVATION = {
     "push_type": "webhook_activation",
 }
 
+FAKE_WEBHOOK_DELETION = {
+    "push_type": "webhook_deletion",
+}
+
 
 async def snapshot_platform_entities(
     hass: HomeAssistant,

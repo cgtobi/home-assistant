@@ -63,6 +63,7 @@ from homeassistant.util import dt as dt_util
 
 from .common import (
     FAKE_WEBHOOK_ACTIVATION,
+    FAKE_WEBHOOK_DELETION,
     HOME_ID,
     fake_post_request,
     selected_platforms,
@@ -2675,6 +2676,34 @@ async def test_a_push_inside_the_grace_period_cancels_the_re_arm(
     assert config_entry.runtime_data.webhook_delivering
     auth.async_dropwebhook.assert_not_called()
     assert auth.async_addwebhook.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("pushes", "delivering"),
+    [
+        pytest.param([FAKE_WEBHOOK_DELETION], False, id="deletion_alone"),
+        pytest.param(
+            [FAKE_WEBHOOK_ACTIVATION, FAKE_WEBHOOK_DELETION],
+            True,
+            id="deletion_after_the_activation",
+        ),
+    ],
+)
+async def test_a_deletion_push_leaves_the_delivery_state_alone(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    pushes: list[dict[str, str]],
+    delivering: bool,
+) -> None:
+    """Test that a deletion proves nothing and does not undo an activation."""
+    with _cloud_subscribed(hass), _webhook_mocks(hass):
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        for push in pushes:
+            await simulate_webhook(hass, config_entry.data[CONF_WEBHOOK_ID], push)
+
+    assert config_entry.runtime_data.webhook_delivering is delivering
 
 
 async def test_a_new_registration_is_not_re_armed(

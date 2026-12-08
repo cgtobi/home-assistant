@@ -47,6 +47,8 @@ from .coordinator import NetatmoConfigEntry, NetatmoDataHandler
 
 _LOGGER = logging.getLogger(__name__)
 
+# Netatmo sends it after our own drop, sometimes after the new activation
+WEBHOOK_DELETION = "webhook_deletion"
 # Netatmo's answer to registering while the application already has a webhook
 WEBHOOK_LIMIT_REACHED_CODE = "WH009"
 # Activations can take one to two minutes to arrive
@@ -83,7 +85,7 @@ async def async_handle_webhook(
     if entry is None:
         return
     data_handler = entry.runtime_data
-    if data.get(WEBHOOK_PUSH_TYPE) != WEBHOOK_DEACTIVATION:
+    if data.get(WEBHOOK_PUSH_TYPE) not in (WEBHOOK_DEACTIVATION, WEBHOOK_DELETION):
         data_handler.mark_webhook_delivering()
 
     event_type = data.get(ATTR_EVENT_TYPE)
