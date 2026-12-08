@@ -47,7 +47,7 @@ from .coordinator import NetatmoConfigEntry, NetatmoDataHandler
 
 _LOGGER = logging.getLogger(__name__)
 
-# Netatmo sends it after our own drop, sometimes after the new activation
+# Netatmo also sends it when it removes a webhook; a duplicate can follow a new activation
 WEBHOOK_DELETION = "webhook_deletion"
 # Netatmo's answer to registering while the application already has a webhook
 WEBHOOK_LIMIT_REACHED_CODE = "WH009"
