@@ -94,12 +94,15 @@ class NetatmoFlowHandler(
         """Create an oauth config entry or update existing entry for reauth."""
         if self.source == SOURCE_RECONFIGURE:
             entry = self._get_reconfigure_entry()
+            # The webhook is dropped on unload, which must use the old token:
+            # the new one may belong to another Netatmo account
+            await self.hass.config_entries.async_unload(entry.entry_id)
             result = self.async_update_and_abort(entry, data_updates=data)
-            # The update listener only signals public weather changes, it won't reload
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
             return result
         existing_entry = await self.async_set_unique_id(DOMAIN)
         if existing_entry:
+            await self.hass.config_entries.async_unload(existing_entry.entry_id)
             self.hass.config_entries.async_update_entry(
                 existing_entry, data={**existing_entry.data, **data}
             )

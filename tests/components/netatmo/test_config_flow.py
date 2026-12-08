@@ -367,10 +367,17 @@ async def test_reauth_keeps_the_webhook(
         },
     )
     entry.add_to_hass(hass)
+    unload_tokens: list[str] = []
+
+    async def _mock_unload_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+        unload_tokens.append(entry.data["token"]["access_token"])
 
     with (
         patch("homeassistant.components.netatmo.async_setup_entry", return_value=None),
-        patch("homeassistant.components.netatmo.async_unload_entry", return_value=None),
+        patch(
+            "homeassistant.components.netatmo.async_unload_entry",
+            side_effect=_mock_unload_entry,
+        ),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -407,6 +414,8 @@ async def test_reauth_keeps_the_webhook(
     assert entry.data["token"]["access_token"] == "new-access-token"
     assert {key: entry.data[key] for key in webhook_data} == webhook_data
     assert entry.state is ConfigEntryState.LOADED
+    # The webhook is dropped on unload, with the token of the account that has it
+    assert unload_tokens == ["old-access-token"]
 
 
 @pytest.mark.usefixtures("current_request_with_host")
@@ -471,15 +480,27 @@ async def test_reconfigure(
         },
     )
 
-    with patch(
-        "homeassistant.components.netatmo.async_setup_entry",
-        side_effect=_mock_setup_entry,
-    ) as mock_setup:
+    unload_tokens: list[str] = []
+
+    async def _mock_unload_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+        unload_tokens.append(entry.data["token"]["access_token"])
+
+    with (
+        patch(
+            "homeassistant.components.netatmo.async_setup_entry",
+            side_effect=_mock_setup_entry,
+        ) as mock_setup,
+        patch(
+            "homeassistant.components.netatmo.async_unload_entry",
+            side_effect=_mock_unload_entry,
+        ),
+    ):
         result = await hass.config_entries.flow.async_configure(result["flow_id"])
         await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
+    assert unload_tokens == ["old-access-token"]
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
     assert entry.data["token"]["access_token"] == "new-access-token"
     assert entry.data["token"]["refresh_token"] == "new-refresh-token"
