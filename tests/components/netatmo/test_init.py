@@ -2640,6 +2640,7 @@ async def test_a_delivering_webhook_is_not_re_armed(
         auth.async_addwebhook.return_value = (
             pyatmo.WebhookRegistration.ALREADY_REGISTERED
         )
+        auth.async_list_webhooks = _own_webhook_listing(config_entry)
 
         assert await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
@@ -2662,6 +2663,7 @@ async def test_a_push_inside_the_grace_period_cancels_the_re_arm(
         auth.async_addwebhook.return_value = (
             pyatmo.WebhookRegistration.ALREADY_REGISTERED
         )
+        auth.async_list_webhooks = _own_webhook_listing(config_entry)
 
         assert await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
