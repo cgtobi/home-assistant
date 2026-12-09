@@ -2635,6 +2635,50 @@ async def test_an_unchanged_registration_is_re_armed_once(
         assert auth.async_addwebhook.call_count == 2
 
 
+async def test_a_cloud_outage_allows_another_re_arm(
+    hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Test that a registration kept across a cloud outage is re-armed again."""
+    with _patched_retry_delays(), _cloud_subscribed(hass), _webhook_mocks(hass) as auth:
+        auth.async_addwebhook.return_value = (
+            pyatmo.WebhookRegistration.ALREADY_REGISTERED
+        )
+        auth.async_list_webhooks = _own_webhook_listing(config_entry)
+
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        await _advance(hass, freezer, TEST_REARM_GRACE + 1)
+        await _advance(hass, freezer, TEST_REARM_PAUSE + 1)
+        assert auth.async_dropwebhook.call_count == 1
+        assert auth.async_addwebhook.call_count == 2
+
+        # The outage's drop fails, so Netatmo keeps the registration
+        auth.async_dropwebhook.side_effect = pyatmo.ApiError("offline")
+        await _disconnect_the_cloud(hass, config_entry)
+        await hass.async_block_till_done()
+        assert auth.async_dropwebhook.call_count == 2
+
+        auth.async_dropwebhook.side_effect = None
+        async_dispatcher_send(
+            hass,
+            SIGNAL_CLOUD_CONNECTION_STATE,
+            cloud.CloudConnectionState.CLOUD_CONNECTED,
+        )
+        await hass.async_block_till_done()
+        assert auth.async_addwebhook.call_count == 3
+
+        await _advance(hass, freezer, TEST_REARM_GRACE + 1)
+        assert auth.async_dropwebhook.call_count == 3
+
+        await _advance(hass, freezer, TEST_REARM_PAUSE + 1)
+        assert auth.async_addwebhook.call_count == 4
+
+        await _advance(hass, freezer, TEST_REARM_GRACE * 2)
+        assert auth.async_dropwebhook.call_count == 3
+        assert auth.async_addwebhook.call_count == 4
+
+
 async def test_a_delivering_webhook_is_not_re_armed(
     hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:

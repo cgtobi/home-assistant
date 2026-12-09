@@ -404,7 +404,7 @@ class NetatmoWebhookManager:
 
     @callback
     def _schedule_rearm(self, registration: pyatmo.WebhookRegistration | None) -> None:
-        """Arm a re-arm for a registration Netatmo had already, once per load.
+        """Arm a re-arm for a registration Netatmo had already, once per unregister.
 
         Netatmo sends no activation for a registration that is unchanged, so
         after an unclean restart nothing proves the webhook is delivering, other
@@ -471,6 +471,7 @@ class NetatmoWebhookManager:
         async with self._register_lock:
             self.cancel_pending_attempt()
             self._registered = False
+            self._rearm_used = False
             await async_unregister_webhook(
                 self.hass, self.entry, drop_remote=not self._foreign
             )
