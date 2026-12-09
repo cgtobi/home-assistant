@@ -27,6 +27,7 @@ from homeassistant.const import (
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.network import NoURLAvailableError
 
 from .const import (
     ATTR_EVENT_TYPE,
@@ -256,7 +257,7 @@ async def async_register_webhook(
         registration = await entry.runtime_data.auth.async_addwebhook(webhook_url)
     except pyatmo.ApiError as err:
         if err.status == HTTPStatus.CONFLICT and err.code == WEBHOOK_LIMIT_REACHED_CODE:
-            return await _async_replace_stale_webhook(entry, webhook_url)
+            return await _async_replace_stale_webhook(hass, entry, webhook_url)
         _LOGGER.error("Error during webhook registration - %s", err)
         return WebhookAttempt(settled=False)
     except (TimeoutError, aiohttp.ClientError) as err:
@@ -268,14 +269,16 @@ async def async_register_webhook(
 
 
 async def _async_replace_stale_webhook(
-    entry: NetatmoConfigEntry, webhook_url: str
+    hass: HomeAssistant, entry: NetatmoConfigEntry, webhook_url: str
 ) -> WebhookAttempt:
-    """Replace the webhook Netatmo holds, if it is one this entry registered.
+    """Replace the webhook Netatmo holds, if it is this entry's or installation's.
 
     Netatmo allows one webhook per application. A URL that differs from the
     current one is replaced only when it is recognisably this entry's, such as
     the cloudhook from before the cloud subscription ended or the local URL
-    from before the external URL changed. Anything else is left alone.
+    from before the external URL changed, or when it is on this installation's
+    webhook endpoint, such as one left behind by a removed entry. Anything else
+    is left alone.
     """
     auth = entry.runtime_data.auth
 
@@ -289,7 +292,7 @@ async def _async_replace_stale_webhook(
     if not registered:
         return WebhookAttempt(settled=False)
 
-    if not all(_is_own_webhook_url(entry, url) for url in registered):
+    if not all(_is_own_webhook_url(hass, entry, url) for url in registered):
         return WebhookAttempt(settled=False, foreign=True)
 
     try:
@@ -302,11 +305,18 @@ async def _async_replace_stale_webhook(
     return WebhookAttempt(settled=True, registration=registration)
 
 
-def _is_own_webhook_url(entry: NetatmoConfigEntry, url: str) -> bool:
-    """Return whether a registered URL belongs to this entry."""
-    return (
-        url == entry.data.get(CONF_CLOUDHOOK_URL) or entry.data[CONF_WEBHOOK_ID] in url
-    )
+def _is_own_webhook_url(
+    hass: HomeAssistant, entry: NetatmoConfigEntry, url: str
+) -> bool:
+    """Return whether a registered URL belongs to this entry or installation."""
+    if url == entry.data.get(CONF_CLOUDHOOK_URL) or entry.data[CONF_WEBHOOK_ID] in url:
+        return True
+    try:
+        endpoint = webhook_generate_url(hass, "")
+    except NoURLAvailableError:
+        return False
+    # Pushes to this installation's webhook endpoint reach no one else
+    return url.startswith(endpoint)
 
 
 class NetatmoWebhookManager:
@@ -430,7 +440,7 @@ class NetatmoWebhookManager:
                 _LOGGER.debug("The registered webhook could not be listed")
 
             own = bool(registered) and all(
-                _is_own_webhook_url(self.entry, url) for url in registered
+                _is_own_webhook_url(self.hass, self.entry, url) for url in registered
             )
             foreign = bool(registered) and not own
             if foreign:

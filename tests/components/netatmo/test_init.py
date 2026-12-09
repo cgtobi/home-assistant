@@ -45,6 +45,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import (
     OAuth2TokenRequestReauthError,
     ServiceValidationError,
@@ -115,6 +116,7 @@ TEST_WEBHOOK_ID = "mock-webhook-id"
 LOCAL_WEBHOOK_URL = f"https://ha.example.com/api/webhook/{TEST_WEBHOOK_ID}"
 OLD_LOCAL_WEBHOOK_URL = f"https://old.example.com/api/webhook/{TEST_WEBHOOK_ID}"
 FOREIGN_WEBHOOK_URL = "https://other.example.com/hook"
+LEFTOVER_WEBHOOK_URL = "https://ha.example.com/api/webhook/id-of-a-removed-entry"
 
 
 @contextmanager
@@ -2773,6 +2775,11 @@ async def test_an_unload_cancels_the_re_arm(
             OLD_LOCAL_WEBHOOK_URL,
             id="local_url_from_before_the_external_url_changed",
         ),
+        pytest.param(
+            {},
+            LEFTOVER_WEBHOOK_URL,
+            id="local_url_a_removed_entry_left_behind",
+        ),
     ],
 )
 async def test_a_stale_webhook_of_this_entry_is_replaced(
@@ -2781,19 +2788,14 @@ async def test_a_stale_webhook_of_this_entry_is_replaced(
     entry_data: dict[str, str],
     stale_url: str,
 ) -> None:
-    """Test that a registration this entry made earlier gives way to the new URL."""
+    """Test that an earlier registration of this entry or installation gives way."""
+    await async_process_ha_core_config(hass, {"external_url": "https://ha.example.com"})
     hass.config_entries.async_update_entry(
         config_entry,
         data={**config_entry.data, CONF_WEBHOOK_ID: TEST_WEBHOOK_ID, **entry_data},
     )
 
-    with (
-        _webhook_mocks(hass) as auth,
-        patch(
-            "homeassistant.components.netatmo.webhook.webhook_generate_url",
-            return_value=LOCAL_WEBHOOK_URL,
-        ),
-    ):
+    with _webhook_mocks(hass) as auth:
         auth.async_addwebhook.side_effect = [
             pyatmo.ApiError("Conflict", status=409, code="WH009"),
             pyatmo.WebhookRegistration.REPLACED,
@@ -2815,6 +2817,19 @@ async def test_a_stale_webhook_of_this_entry_is_replaced(
         pytest.param(
             {"return_value": [FOREIGN_WEBHOOK_URL]}, id="another_webhook_is_registered"
         ),
+        pytest.param(
+            {"return_value": ["https://ha.example.com:8443/api/webhook/x"]},
+            id="another_port_of_this_host",
+        ),
+        pytest.param(
+            {"return_value": ["https://ha.example.com.other.net/api/webhook/x"]},
+            id="a_host_that_only_starts_like_this_one",
+        ),
+        # A cloudhook a removed entry left behind cannot be told from another's
+        pytest.param(
+            {"return_value": [OLD_CLOUDHOOK_URL]},
+            id="a_cloudhook_a_removed_entry_left_behind",
+        ),
         pytest.param({"return_value": []}, id="nothing_is_registered_any_more"),
         pytest.param(
             {"side_effect": pyatmo.ApiError("Webhook listing timed out")},
@@ -2829,18 +2844,12 @@ async def test_a_conflict_that_is_not_ours_to_resolve_is_retried(
     listing: dict[str, Any],
 ) -> None:
     """Test that a conflict we cannot resolve leaves the registration alone."""
+    await async_process_ha_core_config(hass, {"external_url": "https://ha.example.com"})
     hass.config_entries.async_update_entry(
         config_entry, data={**config_entry.data, CONF_WEBHOOK_ID: TEST_WEBHOOK_ID}
     )
 
-    with (
-        _patched_retry_delays(),
-        _webhook_mocks(hass) as auth,
-        patch(
-            "homeassistant.components.netatmo.webhook.webhook_generate_url",
-            return_value=LOCAL_WEBHOOK_URL,
-        ),
-    ):
+    with _patched_retry_delays(), _webhook_mocks(hass) as auth:
         auth.async_addwebhook.side_effect = pyatmo.ApiError(
             "Conflict", status=409, code="WH009"
         )
