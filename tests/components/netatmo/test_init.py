@@ -2789,13 +2789,13 @@ async def test_a_conflict_that_is_not_ours_to_resolve_is_retried(
     assert auth.async_addwebhook.call_args_list == [call(LOCAL_WEBHOOK_URL)] * 2
 
 
-async def test_a_foreign_webhook_is_warned_about(
+async def test_a_foreign_webhook_is_warned_about_once(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
     freezer: FrozenDateTimeFactory,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Test that a webhook of someone else is reported, without its URL."""
+    """Test that a webhook of someone else is reported once, without its URL."""
     hass.config_entries.async_update_entry(
         config_entry, data={**config_entry.data, CONF_WEBHOOK_ID: TEST_WEBHOOK_ID}
     )
@@ -2820,7 +2820,7 @@ async def test_a_foreign_webhook_is_warned_about(
         await _advance(hass, freezer, TEST_RETRY_DELAY * 2 + 1)
 
     assert auth.async_addwebhook.call_count == 3
-    assert caplog.text.count("Another webhook is registered") == 3
+    assert caplog.text.count("Another webhook is registered") == 1
     assert FOREIGN_WEBHOOK_URL not in caplog.text
 
 

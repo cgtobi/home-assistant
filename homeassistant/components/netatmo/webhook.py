@@ -40,19 +40,15 @@ from .const import (
     MAX_WEBHOOK_RETRY_DELAY,
     NETATMO_EVENT,
     WEBHOOK_DEACTIVATION,
+    WEBHOOK_LIMIT_REACHED_CODE,
     WEBHOOK_PUSH_TYPE,
+    WEBHOOK_REARM_GRACE,
+    WEBHOOK_REARM_PAUSE,
     WEBHOOK_RETRY_DELAY,
 )
 from .coordinator import NetatmoConfigEntry, NetatmoDataHandler
 
 _LOGGER = logging.getLogger(__name__)
-
-# Netatmo's answer to registering while the application already has a webhook
-WEBHOOK_LIMIT_REACHED_CODE = "WH009"
-# Activations can take one to two minutes to arrive
-WEBHOOK_REARM_GRACE = 150
-# Netatmo refuses a registration that follows a drop too closely
-WEBHOOK_REARM_PAUSE = 10
 
 SUBEVENT_TYPE_MAP = {
     "outdoor": "",
@@ -203,6 +199,7 @@ class WebhookAttempt:
 
     settled: bool
     registration: pyatmo.WebhookRegistration | None = None
+    foreign: bool = False
 
 
 async def async_register_webhook(
@@ -281,11 +278,7 @@ async def _async_replace_stale_webhook(
         return WebhookAttempt(settled=False)
 
     if not all(_is_own_webhook_url(entry, url) for url in registered):
-        _LOGGER.warning(
-            "Another webhook is registered for the Netatmo application "
-            "and is left in place"
-        )
-        return WebhookAttempt(settled=False)
+        return WebhookAttempt(settled=False, foreign=True)
 
     try:
         registration = await auth.async_addwebhook(webhook_url, replace=True)
@@ -323,6 +316,7 @@ class NetatmoWebhookManager:
         self._cancel_attempt: CALLBACK_TYPE | None = None
         self._cancel_rearm: CALLBACK_TYPE | None = None
         self._rearm_used = False
+        self._foreign_warned = False
 
     @callback
     def cancel_pending_attempt(self) -> None:
@@ -367,6 +361,14 @@ class NetatmoWebhookManager:
                 self._attempt_delay = WEBHOOK_RETRY_DELAY
                 self._schedule_rearm(attempt.registration)
                 return
+
+            if attempt.foreign and not self._foreign_warned:
+                self._foreign_warned = True
+                _LOGGER.warning(
+                    "Another webhook is registered for the Netatmo application "
+                    "and is left in place, so this installation receives no "
+                    "webhook events until it is removed"
+                )
 
             self._schedule_attempt()
             self._attempt_delay = min(self._attempt_delay * 2, MAX_WEBHOOK_RETRY_DELAY)
