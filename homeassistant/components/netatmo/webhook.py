@@ -395,9 +395,8 @@ class NetatmoWebhookManager:
                     "Another webhook is registered for this Netatmo account and "
                     "application and is left in place, as it may belong to another "
                     "installation or be left over from an earlier setup. Webhook "
-                    "events are not received until it is removed, for example by "
-                    "removing the Netatmo integration from the installation that "
-                    "uses it"
+                    "events are not received while it is registered; registering is "
+                    "retried, so they resume once it is removed"
                 )
 
             self._schedule_attempt()
